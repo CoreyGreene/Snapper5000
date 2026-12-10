@@ -24,6 +24,8 @@ Esc or a plain click while choosing the area cancels it. Retina captures paste a
 
 Needs Xcode's command line tools. No Xcode project: `build.sh` compiles `Sources/*.swift` with `swiftc`.
 
+To open it at login: tick **Open at login** in Settings, or run `/Applications/Snapper5000.app/Contents/MacOS/Snapper5000 --open-at-login on` (or `off`).
+
 The first time, macOS asks to let Snapper5000 record the screen (System Settings → Privacy & Security →
 Screen & System Audio Recording). The app is signed with your Apple Development certificate, so that permission
 survives rebuilds. **Open at login** is in Settings (click the menu bar icon, or open the app again).
