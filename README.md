@@ -2,7 +2,7 @@
 
 A screenshot tool for the Mac that lives in the menu bar.
 
-1. Press **⇧⌘1** (change it in Settings) and drag a box over the screen.
+1. Press **⌃⌥⇧1** (Control-Option-Shift-1; change it in Settings) and drag a box over the screen.
 2. The capture is **on the clipboard right away**. Paste it anywhere.
 3. A small editor opens in case you want to mark it up:
    - **Arrow (A):** drag to draw. The arrow picks a color that stands out from what's under it (red on light

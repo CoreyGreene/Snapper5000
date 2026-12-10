@@ -7,7 +7,7 @@ struct Shortcut: Codable, Equatable {
     var carbonModifiers: UInt32
     var keyName: String
 
-    static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_1), carbonModifiers: UInt32(cmdKey | shiftKey), keyName: "1")
+    static let standard = Shortcut(keyCode: UInt32(kVK_ANSI_1), carbonModifiers: UInt32(controlKey | optionKey | shiftKey), keyName: "1")
 
     init(keyCode: UInt32, carbonModifiers: UInt32, keyName: String) {
         self.keyCode = keyCode
