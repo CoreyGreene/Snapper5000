@@ -10,6 +10,7 @@ final class EditorController: NSObject, NSWindowDelegate {
 
     private let toolControl = NSSegmentedControl()
     private let sizeControl = NSSegmentedControl()
+    var sizeControlHidden: Bool { sizeControl.isHidden }
     private let copiedLabel = NSTextField(labelWithString: "✓ Copied")
     private var flashToken = 0
 
@@ -45,7 +46,10 @@ final class EditorController: NSObject, NSWindowDelegate {
 
         canvas.onChange = { [weak self] image in self?.copy(image) }
         canvas.onSave = { [weak self] in self?.saveAs() }
-        canvas.onToolChange = { [weak self] tool in self?.toolControl.selectedSegment = tool == .arrow ? 0 : 1 }
+        canvas.onToolChange = { [weak self] tool in
+            self?.toolControl.selectedSegment = tool == .arrow ? 0 : 1
+            self?.sizeControl.isHidden = tool == .arrow // S/M/L is for text; arrows size themselves
+        }
         canvas.onSizeChange = { [weak self] size in self?.sizeControl.selectedSegment = size.rawValue }
 
         copy(image) // on the clipboard right away
@@ -78,9 +82,10 @@ final class EditorController: NSObject, NSWindowDelegate {
             sizeControl.setLabel(label, forSegment: i)
             sizeControl.setWidth(28, forSegment: i)
         }
-        sizeControl.setToolTip("Small (1)", forSegment: 0)
-        sizeControl.setToolTip("Medium (2)", forSegment: 1)
-        sizeControl.setToolTip("Large (3)", forSegment: 2)
+        sizeControl.setToolTip("Small text (1)", forSegment: 0)
+        sizeControl.setToolTip("Medium text (2)", forSegment: 1)
+        sizeControl.setToolTip("Large text (3)", forSegment: 2)
+        sizeControl.isHidden = true // shown with the Text tool
         sizeControl.selectedSegment = canvas.markSize.rawValue
         sizeControl.target = self
         sizeControl.action = #selector(sizePicked)

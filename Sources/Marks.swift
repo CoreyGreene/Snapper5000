@@ -30,10 +30,10 @@ enum Mark {
     case text(TextMark)
 }
 
+/// Text size (S, M, L). Arrows size themselves from their length.
 enum MarkSize: Int {
     case small, medium, large
 
-    var arrowWidth: CGFloat { [4, 6, 9][rawValue] }
     var fontSize: CGFloat { [16, 22, 32][rawValue] }
 
     static var saved: MarkSize {
@@ -53,6 +53,11 @@ enum Drawing {
     }
 
     // MARK: arrows
+
+    /// Short arrows are thin, long ones bolder: about 5 pt wide at 100 pt long, up to 12 pt.
+    static func arrowWidth(length: CGFloat) -> CGFloat {
+        min(12, max(3, 2.5 + length * 0.03))
+    }
 
     static func arrowPath(_ a: ArrowMark) -> NSBezierPath? {
         let dx = a.to.x - a.from.x, dy = a.to.y - a.from.y

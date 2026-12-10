@@ -148,7 +148,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if e.clickCount == 2, let i = textIndex(at: p) { dragArrow = nil; beginEditing(existing: i); return }
         switch tool {
         case .arrow:
-            dragArrow = ArrowMark(from: p, to: p, width: markSize.arrowWidth, style: .fallback)
+            dragArrow = ArrowMark(from: p, to: p, width: Drawing.arrowWidth(length: 0), style: .fallback)
         case .text:
             if let i = textIndex(at: p) { beginEditing(existing: i) } else { dragBox = (p, p) }
         }
@@ -159,6 +159,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         if var a = dragArrow {
             if e.modifierFlags.contains(.shift) { p = Self.snap(from: a.from, to: p) }
             a.to = p
+            a.width = Drawing.arrowWidth(length: hypot(p.x - a.from.x, p.y - a.from.y))
             a.style = Contrast.forArrow(a, in: sampler)
             dragArrow = a
             needsDisplay = true

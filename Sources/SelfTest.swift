@@ -92,10 +92,13 @@ enum SelfTest {
         if case .arrow(let a) = canvas.marks[0], case .arrow(let b) = canvas.marks[1] {
             check("light-side arrow is red (\(a.style.name))", a.style.name == "red")
             check("dark-side arrow isn't red (\(b.style.name))", b.style.name != "red")
+            check("longer arrow is thicker (\(a.width) > \(b.width))", a.width > b.width)
         }
 
         // A text box: drag one, type, then snapshot while typing.
+        check("S/M/L hidden for arrows", editor.sizeControlHidden)
         canvas.tool = .text
+        check("S/M/L shown for text", !editor.sizeControlHidden)
         canvas.mouseDown(with: event(.leftMouseDown, CGPoint(x: 280, y: 30)))
         canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 470, y: 60)))
         canvas.mouseUp(with: event(.leftMouseUp, CGPoint(x: 470, y: 60)))

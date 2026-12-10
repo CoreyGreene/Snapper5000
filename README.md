@@ -9,7 +9,8 @@ A screenshot tool for the Mac that lives in the menu bar.
      pages, yellow on dark ones, green on red, and so on). When you let go, the marked-up picture is copied again.
    - **Text (T):** drag a box (or just click) and type; the text wraps inside the box. Click outside or press Esc
      to finish, and it's copied again. Double-click text to change it.
-   - **S / M / L** (or 1, 2, 3): size of arrows and text. Shift-drag keeps arrows straight or at 45°.
+   - Arrows size themselves: the longer you drag, the bolder. Shift-drag keeps them straight or at 45°.
+   - **S / M / L** (or 1, 2, 3), shown with the Text tool: text size.
    - **⌘Z / ⇧⌘Z** undo and redo, **⌘S** saves a PNG, **Esc** closes.
 
 Esc or a plain click while choosing the area cancels it. Retina captures paste at their on-screen size.
