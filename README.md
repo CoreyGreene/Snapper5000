@@ -13,6 +13,10 @@ A screenshot tool for the Mac that lives in the menu bar.
    - **S / M / L** (or 1, 2, 3), shown with the Text tool: text size.
    - **⌘Z / ⇧⌘Z** undo and redo, **⌘S** saves a PNG, **Esc** closes.
 
+4. Every capture goes into the same window. The last 20 line up along its bottom, newest on the left: click one to
+   go back to it (its arrows and text are kept, and it's copied again). The menu bar icon's **Show Recent Captures**
+   reopens the window. The history is kept only while the app runs; quitting clears it.
+
 Esc or a plain click while choosing the area cancels it. Retina captures paste at their on-screen size.
 
 ## Build
@@ -37,7 +41,7 @@ survives rebuilds. **Open at login** is in Settings (click the menu bar icon, or
 | `Sources/AppDelegate.swift` | Menu bar icon, menus, the hotkey, opening editors and Settings |
 | `Sources/HotKey.swift` | The shortcut (saved in UserDefaults) and the system-wide hotkey (Carbon, no Accessibility permission) |
 | `Sources/Capture.swift` | Freezes every screen (ScreenCaptureKit), the drag-a-box overlay, cropping |
-| `Sources/Editor.swift` | The editor window: toolbar, copy on every change, Save As |
+| `Sources/Editor.swift` | The one editor window: toolbar, the history strip, copy on every change, Save As |
 | `Sources/Canvas.swift` | Drawing arrows, text boxes, undo |
 | `Sources/Marks.swift` | Arrow and text marks and how they're drawn (same code on screen and in the copy) |
 | `Sources/Contrast.swift` | Picks the color that stands out from the pixels under a mark |

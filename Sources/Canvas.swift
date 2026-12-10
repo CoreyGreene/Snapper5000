@@ -11,8 +11,27 @@ final class CanvasView: NSView, NSTextViewDelegate {
     let base: CGImage
     let scale: CGFloat // pixels per point
     let size: CGSize // in points
-    private let picture: NSImage
-    private let sampler: PixelSampler
+    /// What's shown: the same render that's copied (so text wraps on screen exactly as it pastes), less any text
+    /// being retyped. Made when needed; let go while the capture isn't showing.
+    private var cachedShown: NSImage?
+    private var shown: NSImage {
+        if let s = cachedShown { return s }
+        var visible = marks
+        if let i = editingIndex, visible.indices.contains(i) { visible.remove(at: i) }
+        let s = NSImage(cgImage: Output.render(base, scale: scale, marks: visible), size: size)
+        cachedShown = s
+        return s
+    }
+    private var cachedSampler: PixelSampler?
+    /// The picture's pixels for picking colors: made when first needed, let go while the capture isn't showing.
+    private var sampler: PixelSampler {
+        if let s = cachedSampler { return s }
+        let s = PixelSampler(image: base, scale: scale)
+        cachedSampler = s
+        return s
+    }
+
+    func releaseCaches() { cachedSampler = nil; cachedShown = nil }
 
     private(set) var marks: [Mark] = []
     private var history: [[Mark]] = []
@@ -57,8 +76,6 @@ final class CanvasView: NSView, NSTextViewDelegate {
         base = image
         self.scale = scale
         size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
-        picture = NSImage(cgImage: image, size: size)
-        sampler = PixelSampler(image: image, scale: scale)
         super.init(frame: NSRect(origin: .zero, size: size))
     }
 
@@ -108,14 +125,13 @@ final class CanvasView: NSView, NSTextViewDelegate {
         dirtyRect.fill()
         let r = imageRect
         NSGraphicsContext.current?.imageInterpolation = .high
-        picture.draw(in: r, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
+        shown.draw(in: r, from: .zero, operation: .copy, fraction: 1, respectFlipped: true, hints: nil)
 
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.clip(to: r)
         ctx.translateBy(x: r.minX, y: r.minY)
         ctx.scaleBy(x: r.width / size.width, y: r.height / size.height)
-        for (i, mark) in marks.enumerated() where i != editingIndex { Drawing.draw(mark) }
         if let a = dragArrow { Drawing.drawArrow(a) }
         ctx.restoreGState()
 
@@ -223,7 +239,11 @@ final class CanvasView: NSView, NSTextViewDelegate {
         publish()
     }
 
-    private func publish() { onChange?(finalImage()) }
+    private func publish() {
+        let image = finalImage()
+        cachedShown = NSImage(cgImage: image, size: size)
+        onChange?(image)
+    }
 
     func finalImage() -> CGImage { Output.render(base, scale: scale, marks: marks) }
 
@@ -273,6 +293,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private func beginEditing(existing i: Int) {
         guard case .text(let t) = marks[i] else { return }
         editingIndex = i
+        cachedShown = nil // shown without it while it's retyped
         startEditor(rect: t.rect, text: t.text, fontSize: t.fontSize, style: t.style)
     }
 
@@ -339,6 +360,7 @@ final class CanvasView: NSView, NSTextViewDelegate {
         editor = nil
         let index = editingIndex
         editingIndex = nil
+        cachedShown = nil
         var text = tv.string
         while let last = text.last, last.isWhitespace { text.removeLast() }
         tv.removeFromSuperview()

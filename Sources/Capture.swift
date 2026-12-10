@@ -128,7 +128,14 @@ final class Capturer {
             .integral
             .intersection(CGRect(x: 0, y: 0, width: shot.image.width, height: shot.image.height))
         guard pixels.width >= 1, pixels.height >= 1 else { return nil }
-        return shot.image.cropping(to: pixels)
+        // Its own copy: a plain crop would keep the whole frozen screen in memory behind it.
+        guard let cropped = shot.image.cropping(to: pixels) else { return nil }
+        let space = cropped.colorSpace.flatMap { $0.model == .rgb ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        guard let ctx = CGContext(data: nil, width: cropped.width, height: cropped.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: space, bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return cropped }
+        ctx.draw(cropped, in: CGRect(x: 0, y: 0, width: cropped.width, height: cropped.height))
+        return ctx.makeImage() ?? cropped
     }
 }
 

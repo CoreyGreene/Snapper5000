@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKey = HotKey()
     private var shortcut = Shortcut.load()
     private let capturer = Capturer()
-    private var editors: [EditorController] = []
+    private let editor = EditorController() // the one window; its history lasts until the app quits
     private var settings: SettingsController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -20,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.openEditor(image: image, scale: scale, near: rect, screen: screen)
         }
         capturer.onCancel = { [weak self] in self?.hideIfIdle() }
+        editor.onClose = { [weak self] in self?.hideIfIdle() }
 
         let args = CommandLine.arguments
         if let i = args.firstIndex(of: "--edit"), i + 1 < args.count { // for testing the editor without capturing
@@ -48,14 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: editors
 
     private func openEditor(image: CGImage, scale: CGFloat, near: CGRect?, screen: NSScreen?) {
-        let editor = EditorController(image: image, scale: scale, near: near, screen: screen)
-        editor.onClose = { [weak self] closed in
-            self?.editors.removeAll { $0 === closed }
-            self?.hideIfIdle()
-        }
-        editors.append(editor)
-        editor.show()
+        editor.add(image: image, scale: scale, near: near, screen: screen)
     }
+
+    @objc private func showCaptures() { editor.show() }
 
     private func openFile(_ path: String) {
         guard let data = FileManager.default.contents(atPath: path), let rep = NSBitmapImageRep(data: data),
@@ -67,7 +64,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// With nothing left open, hand the focus back to the app you were in.
     private func hideIfIdle() {
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.editors.isEmpty, self.settings?.window.isVisible != true else { return }
+            guard let self, !self.editor.window.isVisible, self.settings?.window.isVisible != true else { return }
             NSApp.hide(nil)
         }
     }
@@ -84,6 +81,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         captureItem = NSMenuItem(title: "Capture Area", action: #selector(captureFromMenu), keyEquivalent: "")
         captureItem.target = self
         menu.addItem(captureItem)
+        let historyItem = NSMenuItem(title: "Show Recent Captures", action: #selector(showCaptures), keyEquivalent: "")
+        historyItem.target = self
+        menu.addItem(historyItem)
         menu.addItem(.separator())
         let settingsItem = NSMenuItem(title: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: "")
         settingsItem.target = self
@@ -158,5 +158,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         NSApp.activate(ignoringOtherApps: true)
         settings?.show()
+    }
+}
+
+extension AppDelegate: NSMenuItemValidation {
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        item.action == #selector(showCaptures) ? !editor.captures.isEmpty : true
     }
 }

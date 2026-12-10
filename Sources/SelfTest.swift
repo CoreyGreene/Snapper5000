@@ -63,7 +63,8 @@ enum SelfTest {
         ctx.fill(CGRect(x: 500, y: 0, width: 500, height: h))
         guard let image = ctx.makeImage() else { return false }
 
-        let editor = EditorController(image: image, scale: 2, near: nil, screen: nil)
+        let editor = EditorController()
+        editor.add(image: image, scale: 2, near: nil, screen: nil)
         let window = editor.window, canvas = editor.canvas
         window.orderFrontRegardless()
         func event(_ type: NSEvent.EventType, _ p: CGPoint, clicks: Int = 1) -> NSEvent {
@@ -135,12 +136,47 @@ enum SelfTest {
         canvas.undo(nil)
         if case .text(let t) = canvas.marks[2] { check("undo restores the old text", t.text.hasPrefix("This button")) }
 
-        snapshot(window, "\(prefix)-2.png")
         let final = canvas.finalImage()
+
+        // A second capture goes into the same window, at the front of the history.
+        let windowsBefore = NSApp.windows.count, copiesBefore = Clipboard.copies
+        editor.add(image: smallPicture(), scale: 2, near: nil, screen: nil)
+        check("second capture uses the same window", NSApp.windows.count == windowsBefore && editor.window === window)
+        check("history has both, newest first", editor.captures.count == 2 && editor.canvas !== canvas)
+        check("second capture copied", Clipboard.copies == copiesBefore + 1)
+        check("the new one starts with no marks", editor.canvas.marks.isEmpty)
+        snapshot(window, "\(prefix)-3.png")
+
+        // Clicking back to the first one: its marks are still there, and it's copied again.
+        editor.select(index: 1)
+        check("back to the first capture", editor.canvas === canvas && canvas.marks.count == 3)
+        check("going back copies it", Clipboard.copies == copiesBefore + 2)
+        canvas.mouseDown(with: event(.leftMouseDown, CGPoint(x: 40, y: 40)))
+        canvas.mouseDragged(with: event(.leftMouseDragged, CGPoint(x: 140, y: 60)))
+        canvas.mouseUp(with: event(.leftMouseUp, CGPoint(x: 140, y: 60)))
+        check("can keep drawing on an old capture", canvas.marks.count == 4)
+        snapshot(window, "\(prefix)-2.png")
+
+        // The history keeps the latest 20.
+        for _ in 0..<25 { editor.add(image: smallPicture(), scale: 2, near: nil, screen: nil) }
+        check("history keeps \(EditorController.historyLimit) (\(editor.captures.count))",
+              editor.captures.count == EditorController.historyLimit)
+        check("the oldest fell off", !editor.captures.contains { $0.canvas === canvas })
         check("final picture keeps full resolution", final.width == w && final.height == h)
         print(ok ? "PASS" : "FAIL")
         window.close()
         return ok
+    }
+
+    /// A small made-up capture: a blue box on grey.
+    private static func smallPicture() -> CGImage {
+        let ctx = CGContext(data: nil, width: 600, height: 400, bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(CGColor(srgbRed: 0.85, green: 0.86, blue: 0.88, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: 600, height: 400))
+        ctx.setFillColor(CGColor(srgbRed: 0.1, green: 0.45, blue: 0.95, alpha: 1))
+        ctx.fill(CGRect(x: 150, y: 120, width: 300, height: 160))
+        return ctx.makeImage()!
     }
 
     private static func snapshot(_ window: NSWindow, _ path: String) {
