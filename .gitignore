@@ -1,2 +1,5 @@
 build/
 .DS_Store
+
+# Notes for this machine's own AI helper: kept local. AGENTS.md is the shared overview.
+CLAUDE.md

@@ -72,9 +72,10 @@ final class CanvasView: NSView, NSTextViewDelegate {
     private var editingIndex: Int? // which mark, when re-editing one
     private let textUndo = UndoManager()
 
-    init(image: CGImage, scale: CGFloat) {
+    init(image: CGImage, scale: CGFloat, marks: [Mark] = []) {
         base = image
         self.scale = scale
+        self.marks = marks
         size = CGSize(width: CGFloat(image.width) / scale, height: CGFloat(image.height) / scale)
         super.init(frame: NSRect(origin: .zero, size: size))
     }

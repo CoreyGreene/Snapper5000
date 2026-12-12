@@ -2,26 +2,100 @@ import AppKit
 import UniformTypeIdentifiers
 
 /// One capture in the history: its picture with its marks and undo, and its thumbnail.
+/// A capture brought back from disk makes its canvas (and reads its picture) only when it's first opened.
 @MainActor
 final class CaptureItem {
-    let canvas: CanvasView
-    let thumb: ThumbButton
-    let taken = Date()
+    let id: String
+    let taken: Date
+    let scale: CGFloat
+    let pixelWidth: Int, pixelHeight: Int
+    let thumb = ThumbButton()
+    /// Runs once when the canvas is made, so the editor can hook it up.
+    var onCanvas: ((CaptureItem) -> Void)?
+    private(set) var loadedCanvas: CanvasView?
+    private var savedMarks: [Mark] = []
+    private var loadImage: (() -> CGImage?)?
 
+    /// A new capture.
     init(canvas: CanvasView) {
-        self.canvas = canvas
-        thumb = ThumbButton()
+        taken = Date()
+        id = Self.makeID(taken)
+        scale = canvas.scale
+        pixelWidth = canvas.base.width
+        pixelHeight = canvas.base.height
+        loadedCanvas = canvas
         thumb.setPicture(canvas.base)
-        let time = DateFormatter.localizedString(from: taken, dateStyle: .none, timeStyle: .medium)
-        thumb.toolTip = "\(time) · \(canvas.base.width) × \(canvas.base.height)"
+        setTip()
+    }
+
+    /// One brought back from disk.
+    init(saved: SavedCapture, store: HistoryStore) {
+        id = saved.id
+        taken = saved.taken
+        scale = CGFloat(saved.scale)
+        pixelWidth = saved.width
+        pixelHeight = saved.height
+        savedMarks = saved.marks.compactMap(\.mark)
+        let id = saved.id
+        loadImage = { store.image(id) }
+        if let small = store.thumbnail(id) {
+            thumb.setImage(small)
+        } else if let image = store.image(id) {
+            thumb.setPicture(Output.render(image, scale: scale, marks: savedMarks))
+        }
+        setTip()
+    }
+
+    var canvas: CanvasView {
+        if let c = loadedCanvas { return c }
+        let image = loadImage?() ?? Self.blank(width: pixelWidth, height: pixelHeight)
+        let c = CanvasView(image: image, scale: scale, marks: savedMarks)
+        loadedCanvas = c
+        loadImage = nil
+        onCanvas?(self)
+        return c
+    }
+
+    /// Size in points.
+    var size: CGSize { CGSize(width: CGFloat(pixelWidth) / scale, height: CGFloat(pixelHeight) / scale) }
+    var marks: [Mark] { loadedCanvas?.marks ?? savedMarks }
+
+    var saved: SavedCapture {
+        SavedCapture(id: id, taken: taken, scale: Double(scale), width: pixelWidth, height: pixelHeight,
+                     marks: marks.map(SavedMark.init))
+    }
+
+    private func setTip() {
+        let time = DateFormatter.localizedString(from: taken, dateStyle: .medium, timeStyle: .medium)
+        thumb.toolTip = "\(time) · \(pixelWidth) × \(pixelHeight)"
+    }
+
+    /// e.g. 20261210-140322-517, plus a little randomness so two in the same millisecond don't clash.
+    private static func makeID(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyyMMdd-HHmmss-SSS"
+        return "\(f.string(from: date))-\(UUID().uuidString.prefix(4))"
+    }
+
+    /// Stands in for a picture that's gone missing from disk.
+    private static func blank(width: Int, height: Int) -> CGImage {
+        let ctx = CGContext(data: nil, width: max(1, width), height: max(1, height), bitsPerComponent: 8, bytesPerRow: 0,
+                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        ctx.setFillColor(gray: 0.5, alpha: 1)
+        ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage()!
     }
 }
 
 /// The one editor window: tools on top, the picture in the middle, the last captures along the bottom.
-/// The history lives only while the app runs (newest first, at most `historyLimit`).
+/// The history (newest first, at most `historyLimit`) is kept on disk by `store`, so it's still there after
+/// quitting or restarting; past the limit the oldest is deleted as each new one comes in.
 @MainActor
 final class EditorController: NSObject, NSWindowDelegate {
-    static let historyLimit = 20
+    static let historyLimit = 50
+
+    private let store: HistoryStore?
 
     let window: NSWindow
     var onClose: (() -> Void)?
@@ -34,6 +108,8 @@ final class EditorController: NSObject, NSWindowDelegate {
     private let sizeControl = NSSegmentedControl()
     var sizeControlHidden: Bool { sizeControl.isHidden }
     private let copiedLabel = NSTextField(labelWithString: "✓ Copied")
+    /// The capture shortcut, left of Save As: click it, then type a new one. The app delegate hooks it up.
+    let shortcutRecorder = ShortcutRecorder(shortcut: .load())
     private var flashToken = 0
     private let holder = NSView() // the current canvas goes in here
     private let strip = NSStackView()
@@ -41,9 +117,11 @@ final class EditorController: NSObject, NSWindowDelegate {
 
     private static let barHeight: CGFloat = 44
     private static let stripHeight: CGFloat = 80
-    private static let minWidth: CGFloat = 560
+    private static let minWidth: CGFloat = 660 // the toolbar's width, with a little room for the note
 
-    override init() {
+    /// `store` nil keeps the history in memory only (the UI self-test without one).
+    init(store: HistoryStore? = nil) {
+        self.store = store
         let size = NSSize(width: 700, height: 500)
         window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
@@ -55,9 +133,21 @@ final class EditorController: NSObject, NSWindowDelegate {
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
         window.contentView = buildContent(size: size)
+        restore()
     }
 
     // MARK: history
+
+    /// Puts back the history saved last time (thumbnails only; each picture is read when it's opened).
+    private func restore() {
+        guard let store else { return }
+        for saved in store.load().prefix(Self.historyLimit) {
+            let item = CaptureItem(saved: saved, store: store)
+            wire(item)
+            captures.append(item)
+            strip.addArrangedSubview(item.thumb)
+        }
+    }
 
     /// A new capture: on the clipboard right away, at the front of the history, and shown.
     func add(image: CGImage, scale: CGFloat, near: CGRect?, screen: NSScreen?) {
@@ -67,8 +157,13 @@ final class EditorController: NSObject, NSWindowDelegate {
         captures.insert(item, at: 0)
         strip.insertArrangedSubview(item.thumb, at: 0)
         while captures.count > Self.historyLimit {
-            captures.removeLast().thumb.removeFromSuperview()
+            let old = captures.removeLast()
+            old.thumb.removeFromSuperview()
+            store?.remove(old.id)
         }
+        store?.writeImage(image, scale: scale, id: item.id)
+        if let small = item.thumb.small { store?.writeThumb(small, id: item.id) }
+        saveIndex()
         select(item, copying: false)
         fit(to: item.canvas.size, near: near, screen: screen)
         stripScroll.contentView.scroll(to: .zero)
@@ -106,10 +201,25 @@ final class EditorController: NSObject, NSWindowDelegate {
     }
 
     private func wire(_ item: CaptureItem) {
-        let canvas = item.canvas
+        item.thumb.onClick = { [weak self, weak item] in
+            guard let self, let item else { return }
+            self.select(item, copying: true)
+        }
+        if item.loadedCanvas != nil {
+            wireCanvas(item)
+        } else {
+            item.onCanvas = { [weak self] item in self?.wireCanvas(item) }
+        }
+    }
+
+    private func wireCanvas(_ item: CaptureItem) {
+        guard let canvas = item.loadedCanvas else { return }
         canvas.onChange = { [weak self, weak item] image in
-            item?.thumb.setPicture(image)
+            guard let item else { return }
+            item.thumb.setPicture(image)
             Clipboard.copy(image, scale: canvas.scale) { self?.flashCopied() }
+            if let small = item.thumb.small { self?.store?.writeThumb(small, id: item.id) }
+            self?.saveIndex()
         }
         canvas.onSave = { [weak self] in self?.saveAs() }
         canvas.onToolChange = { [weak self] tool in
@@ -117,10 +227,17 @@ final class EditorController: NSObject, NSWindowDelegate {
             self?.sizeControl.isHidden = tool == .arrow // S/M/L is for text; arrows size themselves
         }
         canvas.onSizeChange = { [weak self] size in self?.sizeControl.selectedSegment = size.rawValue }
-        item.thumb.onClick = { [weak self, weak item] in
-            guard let self, let item else { return }
-            self.select(item, copying: true)
-        }
+    }
+
+    /// Writes the list and every capture's marks (small; the pictures are written once, when taken).
+    private func saveIndex() {
+        store?.writeIndex(captures.map(\.saved))
+    }
+
+    /// On quit: finishes any text being typed and waits for the files to be written.
+    func finishWriting() {
+        current?.canvas.commitText()
+        store?.flush()
     }
 
     /// Sizes the window for a new capture (actual size, or smaller to fit) and puts it over where it was taken.
@@ -140,6 +257,10 @@ final class EditorController: NSObject, NSWindowDelegate {
     }
 
     func show() {
+        if current == nil, let newest = captures.first { // after a restart: open on the newest
+            select(newest, copying: false)
+            fit(to: newest.size, near: nil, screen: nil)
+        }
         guard current != nil else { return }
         NSApp.activate(ignoringOtherApps: true)
         window.makeKeyAndOrderFront(nil)
@@ -186,9 +307,17 @@ final class EditorController: NSObject, NSWindowDelegate {
         save.imagePosition = .imageLeading
         save.toolTip = "Save as a PNG file (⌘S)"
 
+        let shortcut = shortcutRecorder.button
+        shortcut.image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Capture shortcut")
+        shortcut.imagePosition = .imageLeading
+        shortcut.toolTip = "The capture shortcut. Click, then press a new one (Esc cancels)."
+        shortcutRecorder.onMessage = { [weak self] text in self?.note(text) }
+
         copiedLabel.textColor = .secondaryLabelColor
         copiedLabel.font = .systemFont(ofSize: 12, weight: .medium)
         copiedLabel.alphaValue = 0
+        copiedLabel.lineBreakMode = .byTruncatingTail // a long note gets cut short; it never widens the window
+        copiedLabel.setContentCompressionResistancePriority(.init(1), for: .horizontal)
 
         let bar = NSStackView()
         bar.orientation = .horizontal
@@ -197,6 +326,7 @@ final class EditorController: NSObject, NSWindowDelegate {
         bar.edgeInsets = NSEdgeInsets(top: 0, left: 12, bottom: 0, right: 12)
         for v in [toolControl, sizeControl, undo, redo] as [NSView] { bar.addView(v, in: .leading) }
         bar.addView(copiedLabel, in: .trailing)
+        bar.addView(shortcut, in: .trailing)
         bar.addView(save, in: .trailing)
         bar.frame = NSRect(x: 0, y: size.height - Self.barHeight, width: size.width, height: Self.barHeight)
         bar.autoresizingMask = [.width, .minYMargin]
@@ -261,10 +391,29 @@ final class EditorController: NSObject, NSWindowDelegate {
     // MARK: clipboard and files
 
     private func flashCopied() {
+        guard !shortcutRecorder.isRecording else { return } // the "type the new shortcut" hint stays put
+        flash("✓ Copied", for: 1.4)
+    }
+
+    /// The shortcut button's notes, in the same spot: the hint stays while it listens; the result fades.
+    private func note(_ text: String) {
+        flashToken += 1
+        if text.isEmpty {
+            copiedLabel.alphaValue = 0
+        } else if shortcutRecorder.isRecording {
+            copiedLabel.stringValue = "Esc cancels" // the button itself says "Press a shortcut…"
+            copiedLabel.alphaValue = 1
+        } else {
+            flash(text, for: 2.5)
+        }
+    }
+
+    private func flash(_ text: String, for seconds: Double) {
         flashToken += 1
         let token = flashToken
+        copiedLabel.stringValue = text
         copiedLabel.alphaValue = 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
             guard let self, token == self.flashToken else { return }
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.4
@@ -307,6 +456,7 @@ final class EditorController: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        shortcutRecorder.stop()
         onClose?()
     }
 }
@@ -336,6 +486,12 @@ final class ThumbButton: NSView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    /// The small picture last made by `setPicture` (what's saved as the thumbnail file).
+    private(set) var small: CGImage?
+
+    /// A thumbnail read back from disk.
+    func setImage(_ image: NSImage) { imageView.image = image }
+
     /// A small copy of the picture (so the history doesn't hold a second full-size one).
     func setPicture(_ image: CGImage) {
         let maxW = (Self.size.width - 6) * 2, maxH = (Self.size.height - 6) * 2 // pixels, for Retina
@@ -347,6 +503,7 @@ final class ThumbButton: NSView {
         ctx.interpolationQuality = .high
         ctx.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
         guard let small = ctx.makeImage() else { return }
+        self.small = small
         imageView.image = NSImage(cgImage: small, size: NSSize(width: CGFloat(w) / 2, height: CGFloat(h) / 2))
     }
 

@@ -12,10 +12,13 @@ A screenshot tool for the Mac that lives in the menu bar.
    - Arrows size themselves: the longer you drag, the bolder. Shift-drag keeps them straight or at 45°.
    - **S / M / L** (or 1, 2, 3), shown with the Text tool: text size.
    - **⌘Z / ⇧⌘Z** undo and redo, **⌘S** saves a PNG, **Esc** closes.
+   - The **⌨ ⌃⌥⇧1** button next to Save As changes the capture shortcut: click it, then press the new one.
 
-4. Every capture goes into the same window. The last 20 line up along its bottom, newest on the left: click one to
-   go back to it (its arrows and text are kept, and it's copied again). The menu bar icon's **Show Recent Captures**
-   reopens the window. The history is kept only while the app runs; quitting clears it.
+4. Every capture goes into the same window. The last 50 line up along its bottom, newest on the left (scroll
+   sideways for older ones): click one to go back to it (its arrows and text are kept, and it's copied again). The
+   menu bar icon's **Show Recent Captures** reopens the window. The history is saved in
+   `~/Library/Application Support/Snapper5000/History`, so it's still there after quitting or restarting the Mac;
+   once there are 50, each new capture deletes the oldest.
 
 Esc or a plain click while choosing the area cancels it. Retina captures paste at their on-screen size.
 
@@ -42,6 +45,7 @@ survives rebuilds. **Open at login** is in Settings (click the menu bar icon, or
 | `Sources/HotKey.swift` | The shortcut (saved in UserDefaults) and the system-wide hotkey (Carbon, no Accessibility permission) |
 | `Sources/Capture.swift` | Freezes every screen (ScreenCaptureKit), the drag-a-box overlay, cropping |
 | `Sources/Editor.swift` | The one editor window: toolbar, the history strip, copy on every change, Save As |
+| `Sources/History.swift` | Saves the history to disk (pictures, thumbnails, `index.json` with the marks) and reads it back |
 | `Sources/Canvas.swift` | Drawing arrows, text boxes, undo |
 | `Sources/Marks.swift` | Arrow and text marks and how they're drawn (same code on screen and in the copy) |
 | `Sources/Contrast.swift` | Picks the color that stands out from the pixels under a mark |

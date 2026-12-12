@@ -11,9 +11,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
     var onRecording: ((Bool) -> Void)?
     var onClose: (() -> Void)?
 
-    private var shortcut: Shortcut
-    private var monitor: Any?
-    private let shortcutButton = NSButton(title: "", target: nil, action: nil)
+    private let recorder: ShortcutRecorder
     private let shortcutNote = NSTextField(labelWithString: "")
     private let loginBox = NSButton(checkboxWithTitle: "Open Snapper5000 when I log in", target: nil, action: nil)
     private let loginNote = NSTextField(labelWithString: "")
@@ -21,7 +19,7 @@ final class SettingsController: NSObject, NSWindowDelegate {
     private let permissionButton = NSButton(title: "Open Privacy Settings…", target: nil, action: nil)
 
     init(shortcut: Shortcut) {
-        self.shortcut = shortcut
+        recorder = ShortcutRecorder(shortcut: shortcut)
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 460, height: 300),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
         super.init()
@@ -39,8 +37,10 @@ final class SettingsController: NSObject, NSWindowDelegate {
     }
 
     private func build() {
-        shortcutButton.target = self
-        shortcutButton.action = #selector(recordShortcut)
+        recorder.onTry = { [weak self] new in self?.onShortcut?(new) ?? false }
+        recorder.onRecording = { [weak self] on in self?.onRecording?(on) }
+        recorder.onMessage = { [weak self] text in self?.shortcutNote.stringValue = text }
+        let shortcutButton = recorder.button
         shortcutButton.bezelStyle = .rounded
         shortcutButton.widthAnchor.constraint(greaterThanOrEqualToConstant: 200).isActive = true
         shortcutNote.textColor = .secondaryLabelColor
@@ -95,7 +95,6 @@ final class SettingsController: NSObject, NSWindowDelegate {
     }
 
     private func refresh() {
-        shortcutButton.title = shortcut.display
         let allowed = CGPreflightScreenCaptureAccess()
         permissionLabel.stringValue = allowed ? "Allowed ✓" : "Not allowed yet"
         permissionLabel.textColor = allowed ? .labelColor : .systemRed
@@ -109,44 +108,14 @@ final class SettingsController: NSObject, NSWindowDelegate {
     func windowDidBecomeKey(_ notification: Notification) { refresh() }
 
     func windowWillClose(_ notification: Notification) {
-        stopRecording()
+        recorder.stop()
         onClose?()
     }
 
-    // MARK: shortcut recorder
+    // MARK: shortcut
 
-    @objc private func recordShortcut() {
-        if monitor != nil { stopRecording(); return }
-        onRecording?(true)
-        shortcutButton.title = "Type the new shortcut…"
-        shortcutNote.stringValue = "Use ⌘, ⌃ or ⌥ with a key (or an F-key). Esc cancels."
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self else { return event }
-            if event.keyCode == 53, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
-                self.stopRecording()
-                return nil
-            }
-            guard let new = Shortcut(event: event) else { NSSound.beep(); return nil }
-            if self.onShortcut?(new) == true {
-                self.shortcut = new
-                self.stopRecording()
-                self.shortcutNote.stringValue = "Saved."
-            } else {
-                self.stopRecording()
-                self.shortcutNote.stringValue = "macOS wouldn't take \(new.display). Try another."
-            }
-            return nil
-        }
-    }
-
-    private func stopRecording() {
-        guard let monitor else { return }
-        NSEvent.removeMonitor(monitor)
-        self.monitor = nil
-        shortcutNote.stringValue = ""
-        onRecording?(false)
-        refresh()
-    }
+    /// The shortcut was changed somewhere else (the editor's button).
+    func shortcutChanged(_ new: Shortcut) { recorder.shortcut = new }
 
     // MARK: login and privacy
 

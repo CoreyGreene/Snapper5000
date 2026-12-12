@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKey = HotKey()
     private var shortcut = Shortcut.load()
     private let capturer = Capturer()
-    private let editor = EditorController() // the one window; its history lasts until the app quits
+    private let editor = EditorController(store: .standard) // the one window; its history is kept on disk
     private var settings: SettingsController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -16,6 +16,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotKey.action = { [weak self] in self?.capturer.start() }
         let registered = hotKey.register(shortcut)
+        editor.shortcutRecorder.shortcut = shortcut
+        editor.shortcutRecorder.onTry = { [weak self] new in self?.tryShortcut(new) ?? false }
+        editor.shortcutRecorder.onRecording = { [weak self] on in self?.setRecording(on) }
         capturer.onCapture = { [weak self] image, scale, rect, screen in
             self?.openEditor(image: image, scale: scale, near: rect, screen: screen)
         }
@@ -38,6 +41,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             CGRequestScreenCaptureAccess() // macOS asks once; after that it's in System Settings
         }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        editor.finishWriting()
     }
 
     /// Opening the app again (from Applications or the Dock) shows Settings.
@@ -141,23 +148,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func showSettings(_ sender: Any?) {
         if settings == nil {
             let s = SettingsController(shortcut: shortcut)
-            s.onShortcut = { [weak self] new in
-                guard let self else { return false }
-                guard self.hotKey.register(new) else { return false }
-                self.shortcut = new
-                new.save()
-                self.updateCaptureItem()
-                return true
-            }
-            s.onRecording = { [weak self] recording in
-                guard let self else { return }
-                if recording { self.hotKey.unregister() } else { self.hotKey.register(self.shortcut) }
-            }
+            s.onShortcut = { [weak self] new in self?.tryShortcut(new) ?? false }
+            s.onRecording = { [weak self] on in self?.setRecording(on) }
             s.onClose = { [weak self] in self?.hideIfIdle() }
             settings = s
         }
         NSApp.activate(ignoringOtherApps: true)
         settings?.show()
+    }
+}
+
+extension AppDelegate {
+    /// A new capture shortcut, from Settings or the editor's button. False if macOS won't take it.
+    func tryShortcut(_ new: Shortcut) -> Bool {
+        guard hotKey.register(new) else { return false }
+        shortcut = new
+        new.save()
+        updateCaptureItem()
+        editor.shortcutRecorder.shortcut = new
+        settings?.shortcutChanged(new)
+        return true
+    }
+
+    /// While a new shortcut is being typed, the current one is off (so it can be typed in).
+    func setRecording(_ on: Bool) {
+        if on { hotKey.unregister() } else { hotKey.register(shortcut) }
     }
 }
 

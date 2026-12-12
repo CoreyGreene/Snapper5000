@@ -105,3 +105,71 @@ final class HotKey {
         ref = nil
     }
 }
+
+/// A button that shows the capture shortcut; click it, then type a new one. Used in Settings and the editor.
+/// While it's listening, the current shortcut is switched off (`onRecording`) so it can be typed.
+@MainActor
+final class ShortcutRecorder: NSObject {
+    let button: NSButton
+    /// Tries a new shortcut; false if macOS won't take it.
+    var onTry: ((Shortcut) -> Bool)?
+    var onRecording: ((Bool) -> Void)?
+    /// What happened, for a note next to the button: "" while listening, "Saved.", or why it didn't work.
+    var onMessage: ((String) -> Void)?
+    var shortcut: Shortcut { didSet { if monitor == nil { showShortcut() } } }
+    var isRecording: Bool { monitor != nil }
+    private var monitor: Any?
+    private let prefix: String
+
+    /// `prefix` goes before the shortcut on the button (e.g. "Shortcut: ").
+    init(shortcut: Shortcut, prefix: String = "") {
+        self.shortcut = shortcut
+        self.prefix = prefix
+        button = NSButton(title: "", target: nil, action: nil)
+        super.init()
+        button.target = self
+        button.action = #selector(clicked)
+        showShortcut()
+    }
+
+    private func showShortcut() { button.title = prefix + shortcut.display }
+
+    @objc private func clicked() {
+        if isRecording { stop() } else { start() }
+    }
+
+    func start() {
+        guard monitor == nil else { return }
+        onRecording?(true)
+        button.title = Self.listeningTitle
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            if event.keyCode == 53, event.modifierFlags.intersection([.command, .control, .option, .shift]).isEmpty {
+                self.stop()
+                return nil
+            }
+            guard let new = Shortcut(event: event) else { NSSound.beep(); return nil }
+            if self.onTry?(new) == true {
+                self.shortcut = new
+                self.stop()
+                self.onMessage?("Saved.")
+            } else {
+                self.stop()
+                self.onMessage?("macOS wouldn't take \(new.display). Try another.")
+            }
+            return nil
+        }
+        onMessage?("Use ⌘, ⌃ or ⌥ with a key (or an F-key). Esc cancels.")
+    }
+
+    static let listeningTitle = "Press a shortcut…"
+
+    func stop() {
+        guard let monitor else { return }
+        NSEvent.removeMonitor(monitor)
+        self.monitor = nil
+        onMessage?("")
+        onRecording?(false)
+        showShortcut()
+    }
+}

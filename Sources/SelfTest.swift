@@ -79,6 +79,15 @@ enum SelfTest {
         func check(_ what: String, _ pass: Bool) { print("\(pass ? "ok  " : "FAIL") \(what)"); ok = ok && pass }
 
         check("copied when the editor opened", Clipboard.copies == 1)
+        let recorder = editor.shortcutRecorder
+        check("shortcut button shows the shortcut (\(recorder.button.title))", recorder.button.title == recorder.shortcut.display)
+        var recordingSeen: [Bool] = []
+        recorder.onRecording = { recordingSeen.append($0) }
+        recorder.start()
+        check("shortcut button listens", recorder.button.title == ShortcutRecorder.listeningTitle)
+        snapshot(window, "\(prefix)-shortcut.png")
+        recorder.stop()
+        check("and stops (\(recordingSeen))", recordingSeen == [true, false] && recorder.button.title == recorder.shortcut.display)
 
         // An arrow on the light half, and one on the dark half.
         canvas.mouseDown(with: event(.leftMouseDown, CGPoint(x: 60, y: 220)))
@@ -157,14 +166,61 @@ enum SelfTest {
         check("can keep drawing on an old capture", canvas.marks.count == 4)
         snapshot(window, "\(prefix)-2.png")
 
-        // The history keeps the latest 20.
-        for _ in 0..<25 { editor.add(image: smallPicture(), scale: 2, near: nil, screen: nil) }
+        // The history keeps the latest 50.
+        for _ in 0..<(EditorController.historyLimit + 5) { editor.add(image: smallPicture(), scale: 2, near: nil, screen: nil) }
         check("history keeps \(EditorController.historyLimit) (\(editor.captures.count))",
               editor.captures.count == EditorController.historyLimit)
-        check("the oldest fell off", !editor.captures.contains { $0.canvas === canvas })
+        check("the oldest fell off", !editor.captures.contains { $0.loadedCanvas === canvas })
         check("final picture keeps full resolution", final.width == w && final.height == h)
-        print(ok ? "PASS" : "FAIL")
         window.close()
+
+        // Saved to disk: a new editor on the same folder (as after quitting or a restart) gets them all back.
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Snapper5000-test-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = EditorController(store: HistoryStore(folder: folder))
+        first.add(image: image, scale: 2, near: nil, screen: nil)
+        for _ in 0..<(EditorController.historyLimit + 2) { first.add(image: smallPicture(), scale: 2, near: nil, screen: nil) }
+        let keptIDs = first.captures.map(\.id)
+        first.finishWriting()
+        first.window.close()
+
+        let second = EditorController(store: HistoryStore(folder: folder))
+        check("after a restart: \(EditorController.historyLimit) captures back (\(second.captures.count))",
+              second.captures.map(\.id) == keptIDs)
+        check("restored ones aren't loaded until opened", second.captures.allSatisfy { $0.loadedCanvas == nil })
+        let pngs = (try? FileManager.default.contentsOfDirectory(atPath: folder.path))?.filter { $0.hasSuffix(".png") } ?? []
+        check("old files deleted: \(pngs.count) pictures on disk", pngs.count == 2 * EditorController.historyLimit)
+
+        // One with marks, kept within the limit: its arrow comes back, still editable.
+        let third = EditorController(store: HistoryStore(folder: folder.appendingPathComponent("b")))
+        third.add(image: image, scale: 2, near: nil, screen: nil)
+        let c3 = third.canvas
+        let p0 = c3.convert(CGPoint(x: c3.imageRect.minX + 20, y: c3.imageRect.minY + 20), to: nil)
+        let p1 = c3.convert(CGPoint(x: c3.imageRect.minX + 160, y: c3.imageRect.minY + 90), to: nil)
+        for (type, p) in [(NSEvent.EventType.leftMouseDown, p0), (.leftMouseDragged, p1), (.leftMouseUp, p1)] {
+            let e = NSEvent.mouseEvent(with: type, location: p, modifierFlags: [], timestamp: 0, windowNumber: third.window.windowNumber,
+                                       context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            switch type {
+            case .leftMouseDown: c3.mouseDown(with: e)
+            case .leftMouseDragged: c3.mouseDragged(with: e)
+            default: c3.mouseUp(with: e)
+            }
+        }
+        third.add(image: smallPicture(), scale: 2, near: nil, screen: nil)
+        third.finishWriting()
+        third.window.close()
+        let fourth = EditorController(store: HistoryStore(folder: folder.appendingPathComponent("b")))
+        check("both back, newest first", fourth.captures.count == 2)
+        if fourth.captures.count == 2 {
+            let back = fourth.captures[1]
+            check("its arrow came back", back.marks.count == 1)
+            fourth.show()
+            fourth.select(index: 1)
+            check("opens full size from disk", fourth.canvas.base.width == w && fourth.canvas.marks.count == 1)
+            snapshot(fourth.window, "\(prefix)-restored.png")
+            fourth.window.close()
+        }
+        print(ok ? "PASS" : "FAIL")
         return ok
     }
 
